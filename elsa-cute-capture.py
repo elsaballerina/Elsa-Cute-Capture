@@ -23,7 +23,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gst, Gtk
 Gst.init(None)
 
 APP_NAME = "Elsa-Cute-Capture"
-APP_VERSION = "v1.0"
+APP_VERSION = "v1.1"
 AUTHOR_URL = "https://elsaballerina.github.io/"
 
 ELGATO_VID = "0fd9"
@@ -672,6 +672,7 @@ class HD60XController:
     256-byte HID report protocol captured via Wireshark:
       - Read Register:  06 06 07 55 01 <reg> <len>
       - Write Register: 06 06 06 55 02 <reg> <val>
+        * HDR Tonemapping (reg 0x0a): 0x00 = Off, 0x01 = On
         * Audio Input (reg 0x0b): 0x00 = HDMI Audio, 0x02 = Analog Audio
       - Read EDID (8B): 06 06 07 a0 01 <offset> 08
       - Write EDID(8B): 06 0d 06 a0 09 <offset> <8 bytes>
@@ -825,6 +826,19 @@ class HD60XController:
         res = self._hid_transact(bytes([0x06, 0x55, 0x02, 0x0B, val]), expect_reply=False)
         return res is not None
 
+    def get_hdr_tonemapping(self) -> bool | None:
+        """Query register 0x0a (0x00 = Disabled, 0x01 = Enabled)."""
+        resp = self._hid_transact(bytes([0x07, 0x55, 0x01, 0x0A, 0x01]))
+        if resp and len(resp) >= 8:
+            return resp[7] == 0x01
+        return None
+
+    def set_hdr_tonemapping(self, enabled: bool) -> bool:
+        """Write register 0x0a (0x00 = Disabled, 0x01 = Enabled)."""
+        val = 0x01 if enabled else 0x00
+        res = self._hid_transact(bytes([0x06, 0x55, 0x02, 0x0A, val]), expect_reply=False)
+        return res is not None
+
     def read_edid(self) -> bytes | None:
         """Read all 256 bytes of the HD60 X EDID EEPROM in 8-byte chunks."""
         edid = bytearray(256)
@@ -883,7 +897,7 @@ class HD60XController:
         return True, len(changed_offsets)
 
     def apply_device_settings_async(self, cfg: dict, on_done=None):
-        """Apply Audio Input and EDID hardware settings in a background thread."""
+        """Apply Audio Input, HDR Tonemapping, and EDID hardware settings in a background thread."""
         if not self.is_connected:
             return
 
@@ -892,6 +906,12 @@ class HD60XController:
             if not audio_ok:
                 if on_done:
                     GLib.idle_add(on_done, False, self.last_error or "Failed to set Audio Input")
+                return
+
+            hdr_tm_ok = self.set_hdr_tonemapping(cfg.get("hdr_tonemapping", True))
+            if not hdr_tm_ok:
+                if on_done:
+                    GLib.idle_add(on_done, False, self.last_error or "Failed to set HDR Tonemapping")
                 return
 
             mode = cfg["edid_mode"]
@@ -1544,6 +1564,14 @@ class PreferencesWindow(Adw.Window):
         grid.attach(self._right_label("EDID (Internal):"), 0, 6, 1, 1)
         grid.attach(edid_int_box, 1, 6, 2, 1)
 
+        self.hdr_tm_cb = Gtk.CheckButton(label="Use HDR Tonemapping on Device")
+        self.hdr_tm_cb.set_active(self.working.get("hdr_tonemapping", True))
+        self.hdr_tm_cb.set_tooltip_text(
+            "Enable onboard hardware HDR-to-SDR tonemapping on the HD60 X (Register 0x0a)"
+        )
+        self.hdr_tm_cb.connect("toggled", self._mark_dirty)
+        grid.attach(self.hdr_tm_cb, 1, 7, 2, 1)
+
         return grid
 
     def _pick_custom_edid(self, _btn):
@@ -1901,6 +1929,7 @@ class PreferencesWindow(Adw.Window):
             "edid_mode": EDID_MODE_OPTIONS[self.edid_mode_dd.get_selected()],
             "edid_internal": EDID_INTERNAL_OPTIONS[self.edid_int_dd.get_selected()],
             "custom_edid_path": self.working.get("custom_edid_path", ""),
+            "hdr_tonemapping": self.hdr_tm_cb.get_active(),
             "brightness": int(self.pic_sliders["brightness"].get_value()),
             "contrast": int(self.pic_sliders["contrast"].get_value()),
             "saturation": int(self.pic_sliders["saturation"].get_value()),
@@ -2077,6 +2106,7 @@ class CaptureWindow(Adw.ApplicationWindow):
             "edid_mode": "Merged",
             "edid_internal": "Default",
             "custom_edid_path": "",
+            "hdr_tonemapping": True,
             "brightness": 0,
             "contrast": 0,
             "saturation": 0,
@@ -2145,6 +2175,9 @@ class CaptureWindow(Adw.ApplicationWindow):
             hw_audio = self.controller.get_audio_input()
             if hw_audio in AUDIO_INPUT_OPTIONS:
                 GLib.idle_add(self.config.__setitem__, "audio_input", hw_audio)
+            hw_hdr_tm = self.controller.get_hdr_tonemapping()
+            if hw_hdr_tm is not None:
+                GLib.idle_add(self.config.__setitem__, "hdr_tonemapping", hw_hdr_tm)
 
         threading.Thread(target=worker, daemon=True).start()
 

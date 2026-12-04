@@ -9,6 +9,7 @@ A native, standalone Linux capture and hardware control utility for the **Elgato
 - **Low-Latency Live Preview & Recording:** Direct V4L2 (`NV12`) capture from `720p30` up to `2160p30` (`4K60` passthrough) with hardware-accelerated encoding (`VA-API` / `NVENC` / `x264`), live stereo VU meter, window screenshots, and fullscreen mode (`Right-Click`, `F11`, or `Esc`).
 - **Native USB HID Hardware Control (`/dev/hidraw*`):**
   - **Audio Input Switching:** Toggle between **HDMI Audio** and **Analog Audio (Line In)** directly in hardware (`Register 0x0b`).
+  - **Hardware HDR Tonemapping:** Toggle onboard HDR-to-SDR tonemapping (**Use HDR Tonemapping on Device**) directly in hardware (`Register 0x0a`).
   - **EDID EEPROM Flashing:** Switch between **Internal** presets (`Default`, `1080p`, `1080p120 for mobile`, `1080p for Steam Deck`, `1280x800 for Steam Deck`, `1440p`, `3440x1440`, or a custom `.bin` EDID), **Display**, and **Merged** modes—with automatic one-time backup of your card's factory EDID (`~/.config/elsa-cute-capture/factory_edid_backup.bin`).
   - **One-Click Non-Root Setup:** Automatically prompts with a clear **Yes / No** dialog to install `/etc/udev/rules.d/70-elgato-hd60x.rules` (`pkexec`) so you never have to run the app as `root`.
 - **Live Video & Color Adjustments:** Real-time **HDMI Color Range** (`Bypass`, `Expand`, `Shrink`) and **Picture** controls (`Brightness`, `Contrast`, `Saturation`, `Hue`).
